@@ -3,7 +3,7 @@
     <div class="modal-backdrop">
       <div class="modal">
         <div class="modal-header">
-          <h2>{{ isEdit ? 'Editar Proyecto' : 'Nuevo Proyecto' }}</h2>
+          <h2>{{ isEdit ? 'Editar proyecto' : template ? 'Duplicar proyecto' : 'Nuevo proyecto' }}</h2>
           <button class="close-btn" @click="$emit('close')">
             <X :size="18" />
           </button>
@@ -11,127 +11,149 @@
 
         <form class="modal-body" @submit.prevent="handleSubmit">
           <div class="form-grid">
+            <!-- Tipo -->
             <div class="form-group col-span-2">
-              <label>Título del Proyecto *</label>
-              <input v-model="form.title" type="text" placeholder="ej. E-commerce para Tienda XYZ" required />
+              <label>Tipo</label>
+              <div class="segmented kinds">
+                <button
+                  v-for="k in KINDS"
+                  :key="k.value"
+                  type="button"
+                  class="seg-btn"
+                  :class="[k.value, { active: form.kind === k.value }]"
+                  @click="setKind(k.value)"
+                >
+                  <component :is="k.icon" :size="14" />
+                  <span class="seg-label">{{ k.label }}</span>
+                  <span class="seg-hint">{{ k.hint }}</span>
+                </button>
+              </div>
             </div>
 
             <div class="form-group col-span-2">
-              <label>Cliente</label>
-              <input v-model="form.client" type="text" placeholder="Nombre del cliente (opcional en proyectos personales)" />
+              <label>{{ isGrant ? 'Nombre de la postulación *' : 'Título del proyecto *' }}</label>
+              <input
+                ref="titleInput"
+                v-model="form.title"
+                type="text"
+                :placeholder="isGrant ? 'ej. Fondo de seguridad digital 2027' : 'ej. Auditoría de seguridad para Org XYZ'"
+                required
+              />
             </div>
 
-            <!-- Tipo de proyecto -->
-            <div class="col-span-2 type-toggles">
-              <div class="toggle-row" :class="{ active: form.probono }" @click="setProjectKind('probono')">
-                <input type="radio" :checked="form.probono" class="toggle-radio" @click.stop />
-                <Heart :size="13" class="toggle-icon pink" />
-                <span class="toggle-label">Pro Bono</span>
-                <span class="toggle-hint">Sin cobro, para cliente</span>
+            <template v-if="isGrant">
+              <div class="form-group col-span-2">
+                <label>Organismo / Fundación</label>
+                <input v-model="form.funder" type="text" list="funder-options" autocomplete="off" placeholder="ej. Ford Foundation, NSF, Fundación XYZ" />
               </div>
-              <div class="toggle-row" :class="{ active: form.isPersonal }" @click="setProjectKind('personal')">
-                <input type="radio" :checked="form.isPersonal" class="toggle-radio" @click.stop />
-                <User :size="13" class="toggle-icon purple" />
-                <span class="toggle-label">Proyecto Personal</span>
-                <span class="toggle-hint">Sin pago, sin cliente</span>
-              </div>
-            </div>
-
-            <!-- Postulación a grant (independiente: conserva el monto) -->
-            <div class="col-span-2 grant-toggle">
-              <div class="toggle-row grant-row" :class="{ active: form.isGrant }" @click="form.isGrant = !form.isGrant">
-                <input type="checkbox" :checked="form.isGrant" class="toggle-radio" @click.stop />
-                <Landmark :size="13" class="toggle-icon amber" />
-                <span class="toggle-label">Postulación a Grant</span>
-                <span class="toggle-hint">Convocatoria / financiamiento</span>
-              </div>
-            </div>
-
-            <!-- Campos específicos de grant -->
-            <template v-if="form.isGrant">
               <div class="form-group col-span-2">
                 <label>URL de la convocatoria</label>
                 <input v-model="form.grantUrl" type="url" placeholder="https://..." />
               </div>
               <div class="form-group col-span-2">
-                <label>Organismo / Fundación</label>
-                <input v-model="form.funder" type="text" placeholder="ej. CONACYT, NSF, Fundación XYZ" />
+                <label>Postula como <span class="optional-tag">opcional</span></label>
+                <input v-model="form.client" type="text" list="client-options" autocomplete="off" placeholder="Organización o persona que postula" />
               </div>
             </template>
 
-            <!-- Precio -->
-            <div class="col-span-2 price-section" :class="{ dimmed: form.probono || form.isPersonal }">
+            <div v-else-if="form.kind !== 'personal'" class="form-group col-span-2">
+              <label>Cliente</label>
+              <input v-model="form.client" type="text" list="client-options" autocomplete="off" placeholder="Nombre del cliente u organización" />
+            </div>
+
+            <!-- Sugerencias: clientes y organismos que ya usaste (evita duplicados por typos) -->
+            <datalist id="client-options">
+              <option v-for="c in knownClients" :key="c" :value="c" />
+            </datalist>
+            <datalist id="funder-options">
+              <option v-for="f in knownFunders" :key="f" :value="f" />
+            </datalist>
+
+            <!-- Monto -->
+            <div v-if="!noPay" class="col-span-2 price-section">
               <div class="price-header">
-                <label>{{ form.isGrant ? 'Monto del grant ($)' : 'Monto acordado ($)' }}</label>
-                <div class="undefined-toggle" @click="form.priceUndefined = !form.priceUndefined">
-                  <input type="checkbox" v-model="form.priceUndefined" @click.stop />
+                <label>{{ isGrant ? 'Monto solicitado ($)' : 'Monto acordado ($)' }}</label>
+                <label class="undefined-toggle">
+                  <input v-model="form.priceUndefined" type="checkbox" />
                   <span>Por definir</span>
-                </div>
+                </label>
               </div>
               <input
                 v-model.number="form.totalAmount"
                 type="number"
                 placeholder="0"
                 min="0"
-                :disabled="form.probono || form.isPersonal || form.priceUndefined"
+                :disabled="form.priceUndefined"
               />
-              <p class="price-hint">El adelanto y pagos parciales se registran como hitos de pago.</p>
-            </div>
-
-            <div class="form-group">
-              <label>Fecha de Inicio</label>
-              <input v-model="form.startDate" type="date" />
+              <p class="price-hint">Los adelantos y pagos parciales se registran después como hitos en "Pagos".</p>
             </div>
 
             <div class="form-group">
               <label>
-                {{ form.isGrant ? 'Deadline' : 'Fecha de Entrega' }}
-                <span v-if="form.status === 'pending'" class="optional-tag">opcional en pendientes</span>
+                {{ isGrant ? 'Deadline' : 'Fecha de entrega' }}
+                <span v-if="form.status === 'pending'" class="optional-tag">opcional</span>
               </label>
               <input v-model="form.deliveryDate" type="date" />
             </div>
 
-            <div class="form-group">
-              <label>Estado</label>
-              <select v-model="form.status">
-                <option value="active">Activo</option>
-                <option value="pending">En espera de aprobación</option>
-                <option value="not_approved">No aprobado</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label>Prioridad</label>
-              <select v-model="form.priority">
-                <option value="high">Alta</option>
-                <option value="medium">Media</option>
-                <option value="low">Baja</option>
-              </select>
-            </div>
-
-            <div class="form-group col-span-2">
-              <label>Tipo de Servicio</label>
-              <div class="service-row">
-                <select v-model="form.serviceType" class="service-select">
-                  <option v-if="!settings.serviceTypes.length" value="" disabled>Sin tipos — agrega uno con +</option>
-                  <option v-for="t in settings.serviceTypes" :key="t.value" :value="t.value">
-                    {{ t.label }}
-                  </option>
-                </select>
-                <button type="button" class="add-type-btn" @click="showAddType = !showAddType" title="Agregar tipo">
-                  <Plus :size="15" />
+            <!-- Etapa: solo al crear; después se cambia con las acciones del proyecto -->
+            <div v-if="!isEdit" class="form-group">
+              <label>Etapa</label>
+              <div class="segmented">
+                <button type="button" class="seg-btn small" :class="{ active: form.status === 'pending' }" @click="form.status = 'pending'">
+                  {{ isGrant ? 'Postulación' : 'Propuesta' }}
+                </button>
+                <button type="button" class="seg-btn small" :class="{ active: form.status === 'active' }" @click="form.status = 'active'">
+                  En curso
                 </button>
               </div>
-              <div v-if="showAddType" class="add-type-form">
-                <input v-model="newTypeName" placeholder="Nombre del nuevo tipo..." @keydown.enter.prevent="saveNewType" />
-                <button type="button" @click="saveNewType" :disabled="!newTypeName.trim()">Agregar</button>
-              </div>
             </div>
 
-            <div class="form-group col-span-2">
-              <label>Notas Iniciales</label>
-              <textarea v-model="form.notes" rows="3" placeholder="Contexto, detalles, minutas..."></textarea>
-            </div>
+            <button type="button" class="more-toggle col-span-2" @click="showMore = !showMore">
+              <ChevronDown :size="14" :class="{ open: showMore }" />
+              {{ showMore ? 'Menos detalles' : 'Más detalles' }}
+              <span v-if="!showMore" class="more-hint">inicio, prioridad, servicio{{ isEdit ? '' : ', notas' }}</span>
+            </button>
+
+            <template v-if="showMore">
+              <div class="form-group">
+                <label>Fecha de inicio</label>
+                <input v-model="form.startDate" type="date" />
+              </div>
+
+              <div class="form-group">
+                <label>Prioridad</label>
+                <select v-model="form.priority">
+                  <option value="high">Alta</option>
+                  <option value="medium">Media</option>
+                  <option value="low">Baja</option>
+                </select>
+              </div>
+
+              <div class="form-group col-span-2">
+                <label>Tipo de servicio</label>
+                <div class="service-row">
+                  <select v-model="form.serviceType" class="service-select">
+                    <option value="">Sin especificar</option>
+                    <option v-for="t in settings.serviceTypes" :key="t.value" :value="t.value">
+                      {{ t.label }}
+                    </option>
+                  </select>
+                  <button type="button" class="add-type-btn" @click="showAddType = !showAddType" title="Agregar tipo">
+                    <Plus :size="15" />
+                  </button>
+                </div>
+                <div v-if="showAddType" class="add-type-form">
+                  <input v-model="newTypeName" placeholder="Nombre del nuevo tipo..." @keydown.enter.prevent="saveNewType" />
+                  <button type="button" @click="saveNewType" :disabled="!newTypeName.trim()">Agregar</button>
+                </div>
+              </div>
+
+              <div v-if="!isEdit" class="form-group col-span-2">
+                <label>Notas <span class="optional-tag">opcional</span></label>
+                <textarea v-model="form.notes" rows="3" placeholder="Contexto, detalles, minutas..."></textarea>
+              </div>
+            </template>
           </div>
 
           <p v-if="validationError" class="validation-error">{{ validationError }}</p>
@@ -140,7 +162,7 @@
             <button type="button" class="btn-secondary" @click="$emit('close')">Cancelar</button>
             <button type="submit" class="btn-primary" :disabled="saving">
               <Loader2 v-if="saving" :size="15" class="spin" />
-              {{ isEdit ? 'Guardar Cambios' : 'Crear Proyecto' }}
+              {{ isEdit ? 'Guardar cambios' : 'Crear proyecto' }}
             </button>
           </div>
         </form>
@@ -150,73 +172,89 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { X, Loader2, Plus, Heart, User, Landmark } from 'lucide-vue-next'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { X, Loader2, Plus, Heart, User, Landmark, Briefcase, ChevronDown } from 'lucide-vue-next'
 import { useProjectsStore } from '@/stores/projects'
 import { useSettingsStore } from '@/stores/settings'
 import { useToast } from '@/composables/useToast'
+import { projectKind, projectStage } from '@/utils/project'
+import { toInputDate } from '@/utils/dates'
 
 const props = defineProps({
   project: { type: Object, default: null },
+  initialTitle: { type: String, default: '' },
+  // "Duplicar": a project whose kind, client, amount and details prefill a NEW project
+  template: { type: Object, default: null },
 })
 
-const emit = defineEmits(['close', 'saved'])
+const emit = defineEmits(['close', 'saved', 'created'])
 
 function onKeyDown(e) { if (e.key === 'Escape' && !saving.value) emit('close') }
-onMounted(() => document.addEventListener('keydown', onKeyDown))
+onMounted(() => {
+  document.addEventListener('keydown', onKeyDown)
+  if (!props.project) {
+    titleInput.value?.focus()
+    // Duplicating: the copied title is selected so typing replaces it
+    if (props.template) titleInput.value?.select()
+  }
+})
 onUnmounted(() => document.removeEventListener('keydown', onKeyDown))
+
 const store = useProjectsStore()
 const settings = useSettingsStore()
 const toast = useToast()
 const saving = ref(false)
+const titleInput = ref(null)
 const isEdit = computed(() => !!props.project)
 const showAddType = ref(false)
+// Edit mode shows everything; creating starts with just the essentials
+const showMore = ref(!!props.project)
 const newTypeName = ref('')
 const validationError = ref('')
 
-const toDateInput = (val) => {
-  if (!val) return ''
-  const d = val?.toDate?.() ?? new Date(val)
-  return d.toISOString().split('T')[0]
-}
+const KINDS = [
+  { value: 'client', label: 'Cliente', hint: 'Con cobro', icon: Briefcase },
+  { value: 'probono', label: 'Pro bono', hint: 'Sin cobro', icon: Heart },
+  { value: 'personal', label: 'Personal', hint: 'Propio', icon: User },
+  { value: 'grant', label: 'Grant', hint: 'Postulación', icon: Landmark },
+]
 
+// Editing → the project; duplicating → the template minus dates, stage and notes
+const p = props.project || props.template
+const copying = !props.project && !!props.template
 const form = ref({
-  title: props.project?.title || '',
-  client: props.project?.client || '',
-  probono: props.project?.probono || false,
-  isPersonal: props.project?.isPersonal || false,
-  isGrant: props.project?.isGrant || false,
-  grantUrl: props.project?.grantUrl || '',
-  funder: props.project?.funder || '',
-  priceUndefined: props.project?.priceUndefined || false,
-  totalAmount: props.project?.totalAmount || 0,
-  startDate: toDateInput(props.project?.startDate),
-  deliveryDate: toDateInput(props.project?.deliveryDate),
-  status: props.project?.status || 'active',
-  priority: props.project?.priority || 'medium',
-  serviceType: props.project?.serviceType || '',
-  notes: props.project?.notes || '',
+  kind: projectKind(p),
+  title: p?.title || props.initialTitle || '',
+  client: p?.client || '',
+  grantUrl: p?.grantUrl || '',
+  funder: p?.funder || '',
+  priceUndefined: p?.priceUndefined || false,
+  totalAmount: p?.totalAmount || 0,
+  startDate: copying ? '' : toInputDate(p?.startDate),
+  deliveryDate: copying ? '' : toInputDate(p?.deliveryDate),
+  status: copying ? (p?.isGrant ? 'pending' : 'active') : (p?.status || 'active'),
+  priority: p?.priority || 'medium',
+  serviceType: p?.serviceType || '',
+  notes: '',
 })
 
-function setProjectKind(kind) {
-  const wasPersonal = form.value.isPersonal
-  form.value.probono = kind === 'probono' ? !form.value.probono : false
-  form.value.isPersonal = kind === 'personal' ? !form.value.isPersonal : false
+// ── Suggestions from existing projects ──
+const uniqueSorted = (values) =>
+  [...new Set(values.map((v) => (v || '').trim()).filter((v) => v && v !== 'φ'))].sort((a, b) => a.localeCompare(b, 'es'))
+const knownClients = computed(() => uniqueSorted(store.projects.map((x) => x.client)))
+const knownFunders = computed(() => uniqueSorted(store.projects.filter((x) => x.isGrant).map((x) => x.funder)))
 
-  if (form.value.isPersonal && !wasPersonal) {
-    form.value.client = 'φ'
-  } else if (!form.value.isPersonal && wasPersonal && form.value.client === 'φ') {
-    form.value.client = ''
-  }
+const isGrant = computed(() => form.value.kind === 'grant')
+const noPay = computed(() => form.value.kind === 'probono' || form.value.kind === 'personal')
+
+function setKind(kind) {
+  const prev = form.value.kind
+  form.value.kind = kind
+  if (kind === 'personal' && !form.value.client) form.value.client = 'φ'
+  if (prev === 'personal' && kind !== 'personal' && form.value.client === 'φ') form.value.client = ''
+  // A new grant usually starts as an application awaiting a decision
+  if (!isEdit.value && kind === 'grant' && prev !== 'grant') form.value.status = 'pending'
 }
-
-// Clear price when switching to no-pay mode
-watch([() => form.value.probono, () => form.value.isPersonal], ([pb, pp]) => {
-  if (pb || pp) {
-    form.value.totalAmount = 0
-    form.value.priceUndefined = false
-  }
-})
 
 async function saveNewType() {
   if (!newTypeName.value.trim()) return
@@ -228,32 +266,44 @@ async function saveNewType() {
 
 async function handleSubmit() {
   validationError.value = ''
+  const f = form.value
 
-  if (form.value.startDate && form.value.deliveryDate && form.value.deliveryDate < form.value.startDate) {
+  if (f.startDate && f.deliveryDate && f.deliveryDate < f.startDate) {
     validationError.value = 'La fecha de entrega no puede ser antes que la de inicio.'
     return
   }
 
-  saving.value = true
-  const noPay = form.value.probono || form.value.isPersonal
   const payload = {
-    ...form.value,
-    totalAmount: noPay ? 0 : (form.value.priceUndefined ? null : form.value.totalAmount),
-    advanceAmount: 0,
-    startDate: form.value.startDate || null,
-    deliveryDate: form.value.deliveryDate || null,
-    grantUrl: form.value.isGrant ? (form.value.grantUrl || '') : '',
-    funder: form.value.isGrant ? (form.value.funder || '') : '',
+    title: f.title.trim(),
+    client: f.kind === 'personal' ? (f.client || 'φ') : f.client.trim(),
+    probono: f.kind === 'probono',
+    isPersonal: f.kind === 'personal',
+    isGrant: f.kind === 'grant',
+    grantUrl: f.kind === 'grant' ? f.grantUrl.trim() : '',
+    funder: f.kind === 'grant' ? f.funder.trim() : '',
+    priceUndefined: noPay.value ? false : f.priceUndefined,
+    totalAmount: noPay.value ? 0 : (f.priceUndefined ? null : (f.totalAmount || 0)),
+    startDate: f.startDate || null,
+    deliveryDate: f.deliveryDate || null,
+    priority: f.priority,
+    serviceType: f.serviceType,
   }
+  if (!isEdit.value) {
+    Object.assign(payload, { status: f.status, notes: f.notes, advanceAmount: 0 })
+  }
+
+  saving.value = true
   try {
     if (isEdit.value) {
       await store.updateProject(props.project.id, payload)
       toast.success('Proyecto actualizado')
+      emit('saved', projectStage(props.project))
     } else {
-      await store.createProject(payload)
+      const id = await store.createProject(payload)
       toast.success('Proyecto creado')
+      emit('saved', projectStage(payload))
+      emit('created', id)
     }
-    emit('saved', payload.status)
     emit('close')
   } catch {
     toast.error('Error al guardar. Intenta de nuevo.')
@@ -379,190 +429,6 @@ async function handleSubmit() {
 
 input[type="date"]::-webkit-calendar-picker-indicator {
   filter: invert(0.5);
-}
-
-/* Optional tag */
-.optional-tag {
-  font-size: 0.68rem;
-  font-weight: 500;
-  color: var(--color-text-muted);
-  margin-left: 6px;
-  font-style: italic;
-}
-
-/* Project kind toggles */
-.type-toggles {
-  display: flex;
-  gap: 8px;
-}
-
-.toggle-row {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 9px 12px;
-  border-radius: 9px;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-elevated);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.toggle-row.active {
-  border-color: color-mix(in srgb, var(--color-brand) 40%, transparent);
-  background: color-mix(in srgb, var(--color-brand) 6%, var(--color-bg-elevated));
-}
-
-.toggle-row.active:first-child {
-  border-color: color-mix(in srgb, #ec4899 40%, transparent);
-  background: color-mix(in srgb, #ec4899 6%, var(--color-bg-elevated));
-}
-
-.toggle-radio {
-  width: 14px;
-  height: 14px;
-  accent-color: var(--color-brand);
-  cursor: pointer;
-  flex-shrink: 0;
-  margin: 0;
-}
-
-.toggle-icon { flex-shrink: 0; }
-.toggle-icon.pink { color: #ec4899; }
-.toggle-icon.purple { color: var(--color-accent); }
-.toggle-icon.amber { color: #f59e0b; }
-
-/* Grant toggle (full width, independent of no-pay kinds) */
-.grant-toggle { display: flex; }
-.grant-row { flex: 1; }
-.grant-row.active {
-  border-color: color-mix(in srgb, #f59e0b 40%, transparent) !important;
-  background: color-mix(in srgb, #f59e0b 6%, var(--color-bg-elevated)) !important;
-}
-.grant-row .toggle-radio { accent-color: #f59e0b; }
-
-.toggle-label {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  flex: 1;
-}
-
-.toggle-hint {
-  font-size: 0.68rem;
-  color: var(--color-text-muted);
-  white-space: nowrap;
-}
-
-/* Price section */
-.price-section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  transition: opacity 0.2s;
-}
-
-.price-section.dimmed {
-  opacity: 0.35;
-  pointer-events: none;
-}
-
-.price-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.price-header label {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-}
-
-.undefined-toggle {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 0.75rem;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-
-.undefined-toggle input {
-  width: 13px;
-  height: 13px;
-  accent-color: var(--color-brand);
-  cursor: pointer;
-  margin: 0;
-}
-
-.price-section input {
-  background: var(--color-bg-elevated);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  color: var(--color-text-primary);
-  padding: 9px 12px;
-  font-size: 0.875rem;
-  font-family: inherit;
-  outline: none;
-  transition: border-color 0.15s;
-  width: 100%;
-}
-
-.price-section input:focus { border-color: var(--color-brand); }
-.price-section input:disabled { opacity: 0.5; }
-
-.price-hint {
-  font-size: 0.72rem;
-  color: var(--color-text-muted);
-  margin: 0;
-}
-
-/* Pro bono (legacy, kept for compat) */
-.probono-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border-radius: 9px;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-elevated);
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
-  user-select: none;
-}
-
-.probono-row.active {
-  border-color: color-mix(in srgb, #ec4899 40%, transparent);
-  background: color-mix(in srgb, #ec4899 6%, var(--color-bg-elevated));
-}
-
-.probono-check {
-  width: 15px;
-  height: 15px;
-  accent-color: #ec4899;
-  cursor: pointer;
-  flex-shrink: 0;
-  margin: 0;
-}
-
-.probono-icon {
-  color: #ec4899;
-  flex-shrink: 0;
-}
-
-.probono-label {
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  flex: 1;
-}
-
-.probono-hint {
-  font-size: 0.75rem;
-  color: var(--color-text-muted);
-  flex-shrink: 0;
 }
 
 /* Service type */
@@ -697,8 +563,142 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .modal-header { padding: 16px 18px; }
   .modal-body { padding: 18px; }
   .form-grid { grid-template-columns: 1fr; gap: 14px; }
-  .type-toggles { flex-direction: column; }
   .modal-footer { position: sticky; bottom: 0; }
   .btn-primary, .btn-secondary { flex: 1; justify-content: center; }
 }
+
+.optional-tag {
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  margin-left: 6px;
+  font-style: italic;
+}
+
+/* Segmented selectors */
+.segmented {
+  display: flex;
+  gap: 6px;
+}
+
+.seg-btn {
+  --tone: var(--color-brand-light);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 9px 6px;
+  border-radius: 9px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s;
+  min-width: 0;
+}
+
+.seg-btn.small {
+  flex-direction: row;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 8px 6px;
+}
+
+.seg-btn.probono  { --tone: #ec4899; }
+.seg-btn.personal { --tone: var(--color-accent); }
+.seg-btn.grant    { --tone: #f59e0b; }
+
+.seg-btn:hover { border-color: color-mix(in srgb, var(--tone) 50%, transparent); }
+
+.seg-btn.active {
+  border-color: color-mix(in srgb, var(--tone) 55%, transparent);
+  background: color-mix(in srgb, var(--tone) 12%, var(--color-bg-elevated));
+  color: var(--tone);
+}
+
+.seg-label { font-size: 0.8rem; font-weight: 700; }
+.seg-hint  { font-size: 0.65rem; color: var(--color-text-muted); }
+
+/* Price */
+.price-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.price-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.price-header > label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.undefined-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.undefined-toggle input {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--color-brand);
+  cursor: pointer;
+  margin: 0;
+}
+
+.price-section input[type="number"] {
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text-primary);
+  padding: 9px 12px;
+  font-size: 0.875rem;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.15s;
+  width: 100%;
+}
+
+.price-section input:focus { border-color: var(--color-brand); }
+.price-section input:disabled { opacity: 0.5; }
+
+.price-hint {
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .segmented.kinds { display: grid; grid-template-columns: 1fr 1fr; }
+}
+
+.more-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  background: transparent;
+  border: none;
+  color: var(--color-brand-light);
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.more-toggle svg { transition: transform 0.15s; }
+.more-toggle svg.open { transform: rotate(180deg); }
+.more-hint { color: var(--color-text-muted); font-weight: 500; font-size: 0.72rem; }
 </style>

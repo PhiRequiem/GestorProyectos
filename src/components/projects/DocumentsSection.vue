@@ -296,4 +296,9 @@ async function addNew() {
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* Touch screens have no hover: keep delete visible */
+@media (hover: none) {
+  .del-btn { opacity: 0.6 !important; }
+}
 </style>

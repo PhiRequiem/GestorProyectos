@@ -2,74 +2,71 @@
   <div class="dashboard">
     <div class="dash-header">
       <div class="header-text">
-        <h1>{{ greeting }}, {{ firstName }}</h1>
-        <p>Aquí está el resumen de tus proyectos activos.</p>
+        <h1>Proyectos</h1>
+        <p>{{ summaryLine }}</p>
       </div>
       <div class="header-btns">
+        <RouterLink to="/archive" class="btn-outline-sm" title="Proyectos cerrados y no aprobados">
+          <Archive :size="15" />
+          <span class="btn-label">Archivo</span>
+        </RouterLink>
         <button class="btn-outline-sm" @click="exportCSV" title="Exportar a CSV">
           <Download :size="15" />
           <span class="btn-label">Exportar</span>
         </button>
-        <button class="btn-new" @click="openNewProject">
+        <button class="btn-new" title="Nuevo proyecto (N)" @click="openNewProject()">
           <Plus :size="16" />
-          Nuevo Proyecto
+          Nuevo proyecto
         </button>
       </div>
     </div>
 
-    <!-- Stat Cards -->
+    <!-- Pipeline: cada tarjeta filtra la tabla -->
     <div class="stats-grid">
-      <div class="stat-card">
-        <div class="stat-icon active-icon"><Briefcase :size="20" /></div>
+      <button
+        v-for="v in VIEWS"
+        :key="v.value"
+        class="stat-card"
+        :class="{ selected: activeView === v.value && !isGlobalSearch }"
+        :style="{ '--tone': v.color }"
+        @click="selectView(v.value)"
+      >
+        <div class="stat-icon"><component :is="v.icon" :size="20" /></div>
         <div>
-          <p class="stat-value">{{ activeProjects.length }}</p>
-          <p class="stat-label">Proyectos Activos</p>
+          <p class="stat-value">{{ viewCount(v.value) }}</p>
+          <p class="stat-label">{{ v.label }}</p>
         </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon pending-icon"><Clock :size="20" /></div>
-        <div>
-          <p class="stat-value">{{ pendingProjects.length }}</p>
-          <p class="stat-label">En Espera</p>
-        </div>
-      </div>
-      <div class="stat-card highlight">
-        <div class="stat-icon revenue-icon"><DollarSign :size="20" /></div>
-        <div>
-          <p class="stat-value">${{ totalRevenue.toLocaleString() }}</p>
-          <p class="stat-label">Valor Total Activo</p>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon deadline-icon"><AlertTriangle :size="20" /></div>
-        <div>
-          <p class="stat-value">{{ urgentCount }}</p>
-          <p class="stat-label">Urgentes (&lt; 7 días)</p>
-        </div>
-      </div>
+      </button>
     </div>
 
-    <!-- Finance bar -->
+    <!-- Finance bar: único lugar del dinero -->
     <div class="finance-bar">
       <div class="finance-item">
+        <span class="fi-label">Total activo</span>
+        <span class="fi-value">{{ money(totalRevenue) }}</span>
+      </div>
+      <div class="fi-sep"></div>
+      <div class="finance-item">
         <span class="fi-label">Cobrado</span>
-        <span class="fi-value collected">${{ totalCollected.toLocaleString() }}</span>
+        <span class="fi-value collected">{{ money(totalCollected) }}</span>
       </div>
       <div class="fi-sep"></div>
       <div class="finance-item">
         <span class="fi-label">Por cobrar</span>
-        <span class="fi-value pending">${{ totalPending.toLocaleString() }}</span>
+        <span class="fi-value pending">{{ money(totalPending) }}</span>
       </div>
-      <div class="fi-sep"></div>
-      <div class="finance-item">
-        <span class="fi-label">Pro bono</span>
-        <span class="fi-value probono">{{ probonoCount }} proyecto{{ probonoCount !== 1 ? 's' : '' }}</span>
-      </div>
+      <template v-if="probonoCount">
+        <div class="fi-sep"></div>
+        <div class="finance-item">
+          <span class="fi-label"><Heart :size="11" /> Pro bono</span>
+          <span class="fi-value probono">{{ probonoCount }} proyecto{{ probonoCount !== 1 ? 's' : '' }}</span>
+        </div>
+      </template>
       <template v-if="grantsCount">
         <div class="fi-sep"></div>
         <div class="finance-item">
-          <span class="fi-label"><Landmark :size="11" /> Grants</span>
-          <span class="fi-value grants">${{ grantsTotal.toLocaleString() }} · {{ grantsCount }} postulación{{ grantsCount !== 1 ? 'es' : '' }}</span>
+          <span class="fi-label"><Landmark :size="11" /> Grants en curso</span>
+          <span class="fi-value grants">{{ money(grantsTotal) }} · {{ grantsCount }}</span>
         </div>
       </template>
       <div class="fi-progress">
@@ -80,33 +77,24 @@
     <!-- Projects Table -->
     <div class="section-card">
       <div class="card-header">
-        <h2><LayoutList :size="16" /> Proyectos</h2>
+        <h2>
+          <LayoutList :size="16" />
+          {{ isGlobalSearch ? 'Resultados' : currentView.label }}
+          <span class="view-hint">{{ isGlobalSearch ? '' : currentView.hint }}</span>
+        </h2>
         <div class="header-right">
           <div class="search-wrap">
             <Search :size="14" class="search-icon" />
-            <input v-model="search" class="search-input" placeholder="Buscar proyecto o cliente..." />
+            <input v-model="search" class="search-input" placeholder="Buscar proyecto, cliente u organismo..." />
           </div>
           <button
             class="grant-filter-btn"
             :class="{ active: grantOnly }"
-            title="Mostrar solo postulaciones a grants"
+            title="Mostrar solo grants"
             @click="grantOnly = !grantOnly"
           >
-            <Landmark :size="14" /> Grants
+            <Landmark :size="14" /> Solo grants
           </button>
-        <div class="filter-tabs">
-          <button
-            v-for="tab in tabs"
-            :key="tab.value"
-            class="tab-btn"
-            :class="{ active: activeTab === tab.value }"
-            :data-tab="tab.value"
-            @click="activeTab = tab.value"
-          >
-            {{ tab.label }}
-            <span class="tab-count">{{ tabCount(tab.value) }}</span>
-          </button>
-        </div>
         </div>
       </div>
 
@@ -118,7 +106,7 @@
 
       <div v-if="isGlobalSearch" class="global-search-banner">
         <Search :size="13" />
-        Buscando en todos los estados — {{ filteredProjects.length }} resultado{{ filteredProjects.length !== 1 ? 's' : '' }}
+        Buscando en todas las etapas (incluye archivo) — {{ filteredProjects.length }} resultado{{ filteredProjects.length !== 1 ? 's' : '' }}
         <button @click="search = ''" class="clear-search">Limpiar <X :size="11" /></button>
       </div>
 
@@ -128,9 +116,9 @@
 
       <div v-else-if="!filteredProjects.length" class="empty-state">
         <FolderOpen :size="32" />
-        <p>Sin proyectos en esta categoría</p>
-        <button v-if="activeTab === 'active'" class="btn-new-sm" @click="openNewProject">
-          Crear primer proyecto
+        <p>{{ isGlobalSearch ? 'Sin resultados' : currentView.empty }}</p>
+        <button v-if="!isGlobalSearch && (activeView === 'active' || activeView === 'proposal')" class="btn-new-sm" @click="openNewProject()">
+          Nuevo proyecto
         </button>
       </div>
 
@@ -141,25 +129,27 @@
             v-for="p in filteredProjects"
             :key="p.id + '-m'"
             class="mobile-card"
-            @click="openDrawer(p)"
+            @click="openProject(p)"
           >
             <div class="mc-top">
               <div class="mc-badges">
-                <StatusBadge :status="p.status" />
-                <span v-if="p.waitingClose" class="waiting-badge"><Hourglass :size="10" /> Pend. cierre</span>
+                <StatusBadge :project="p" />
                 <span v-if="p.probono" class="probono-tag"><Heart :size="10" /></span>
                 <span v-if="p.isPersonal" class="personal-tag">φ</span>
                 <span v-if="p.isGrant" class="grant-tag"><Landmark :size="10" /> Grant</span>
               </div>
             </div>
             <p class="mc-title">{{ p.title }}</p>
-            <p class="mc-client client-link" @click.stop="clientFilter = clientFilter === p.client ? '' : p.client">{{ p.client }}</p>
+            <p v-if="displayClient(p)" class="mc-client client-link" @click.stop="toggleClient(p)">{{ displayClient(p) }}</p>
             <div class="mc-footer">
-              <span class="days-badge" :class="daysClass(p.deliveryDate)">{{ daysRemaining(p.deliveryDate) }}</span>
+              <span class="days-badge" :class="daysCls(p)">{{ daysText(p) }}</span>
               <span class="mc-amount">
-                <span v-if="p.probono || p.isPersonal" class="probono-amount">{{ p.probono ? 'Pro Bono' : 'Propio' }}</span>
-                <span v-else-if="p.priceUndefined" class="undefined-amount">Por definir</span>
-                <span v-else>${{ (p.totalAmount || 0).toLocaleString() }}</span>
+                <span v-if="isUnpaid(p)" class="probono-amount">{{ p.probono ? 'Pro bono' : 'Propio' }}</span>
+                <span v-else-if="p.priceUndefined && !p.totalAmount" class="undefined-amount">Por definir</span>
+                <template v-else>
+                  {{ money(p.totalAmount) }}
+                  <span v-if="owes(p)" class="owes">falta {{ money(pendingOf(p)) }}</span>
+                </template>
               </span>
               <PriorityBadge :priority="p.priority || 'medium'" />
             </div>
@@ -177,11 +167,8 @@
             <th @click="setSort('client')" class="sortable">
               <span class="th-inner">Cliente <SortIcon field="client" /></span>
             </th>
-            <th @click="setSort('deliveryDate')" class="sortable">
-              <span class="th-inner">Entrega <SortIcon field="deliveryDate" /></span>
-            </th>
             <th @click="setSort('daysLeft')" class="sortable">
-              <span class="th-inner">Días rest. <SortIcon field="daysLeft" /></span>
+              <span class="th-inner">Entrega <SortIcon field="daysLeft" /></span>
             </th>
             <th @click="setSort('totalAmount')" class="sortable">
               <span class="th-inner">Monto <SortIcon field="totalAmount" /></span>
@@ -190,7 +177,7 @@
               <span class="th-inner">Prioridad <SortIcon field="priority" /></span>
             </th>
             <th>Servicio</th>
-            <th>Estado</th>
+            <th>Etapa</th>
           </tr>
         </thead>
         <tbody>
@@ -198,50 +185,43 @@
             v-for="p in filteredProjects"
             :key="p.id"
             class="project-row"
-            :class="{ 'row-selected': drawerProject?.id === p.id }"
-            @click="openDrawer(p)"
+            @click="openProject(p)"
           >
             <td class="td-title">
-              <span class="title-text">{{ p.title }}</span>
-              <span v-if="p.probono" class="probono-tag">
-                <Heart :size="10" />
-              </span>
-              <span v-if="p.isPersonal" class="personal-tag">φ</span>
+              <span class="title-text" :title="p.title">{{ p.title }}</span>
+              <span v-if="p.probono" class="probono-tag" title="Pro bono"><Heart :size="10" /></span>
+              <span v-if="p.isPersonal" class="personal-tag" title="Personal">φ</span>
               <span v-if="p.isGrant" class="grant-tag"><Landmark :size="10" /> Grant</span>
               <span class="content-indicators">
-                <ListTodo v-if="p.todosCount > 0" :size="12" class="ind-icon" title="Tiene tareas" />
-                <FileText v-if="p.notes?.trim()" :size="12" class="ind-icon" title="Tiene notas" />
-                <FolderOpen v-if="p.docsCount > 0" :size="12" class="ind-icon" title="Tiene archivos" />
+                <ListTodo v-if="p.todosCount > 0" :size="12" class="ind-icon" />
+                <FileText v-if="p.notes?.trim()" :size="12" class="ind-icon" />
+                <FolderOpen v-if="p.docsCount > 0" :size="12" class="ind-icon" />
               </span>
             </td>
             <td class="td-secondary">
-              <span class="client-link" @click.stop="clientFilter = clientFilter === p.client ? '' : p.client">
-                {{ p.client }}
+              <span v-if="displayClient(p)" class="client-link" @click.stop="toggleClient(p)">
+                {{ displayClient(p) }}
               </span>
             </td>
-            <td class="td-secondary">{{ formatDate(p.deliveryDate) }}</td>
-            <td>
-              <span class="days-badge" :class="daysClass(p.deliveryDate)">
-                {{ daysRemaining(p.deliveryDate) }}
-              </span>
-            </td>
-            <td class="td-amount">
-              <span v-if="p.probono || p.isPersonal" class="probono-amount">
-                {{ p.probono ? 'Pro Bono' : 'Propio' }}
-              </span>
-              <span v-else-if="p.priceUndefined" class="undefined-amount">Por definir</span>
-              <span v-else>${{ (p.totalAmount || 0).toLocaleString() }}</span>
-            </td>
-            <td><PriorityBadge :priority="p.priority || 'medium'" /></td>
-            <td><ServiceBadge :service="p.serviceType || 'other'" /></td>
-            <td>
-              <div class="status-cell">
-                <StatusBadge :status="p.status" />
-                <span v-if="p.waitingClose" class="waiting-badge">
-                  <Hourglass :size="10" /> Pend. cierre
-                </span>
+            <td class="td-secondary">
+              <div class="due-cell">
+                <span class="days-badge" :class="daysCls(p)">{{ daysText(p) }}</span>
+                <span v-if="p.deliveryDate" class="due-date">{{ formatDate(p.deliveryDate) }}</span>
               </div>
             </td>
+            <td class="td-amount">
+              <span v-if="isUnpaid(p)" class="probono-amount">
+                {{ p.probono ? 'Pro bono' : 'Propio' }}
+              </span>
+              <span v-else-if="p.priceUndefined && !p.totalAmount" class="undefined-amount">Por definir</span>
+              <template v-else>
+                <span>{{ money(p.totalAmount) }}</span>
+                <span v-if="owes(p)" class="owes">falta {{ money(pendingOf(p)) }}</span>
+              </template>
+            </td>
+            <td><PriorityBadge :priority="p.priority || 'medium'" /></td>
+            <td><ServiceBadge v-if="p.serviceType" :service="p.serviceType" /></td>
+            <td><StatusBadge :project="p" /></td>
           </tr>
         </tbody>
       </table>
@@ -249,72 +229,143 @@
       </template>
     </div>
 
-    <ProjectModal
-      v-if="showModal"
-      :project="editingProject"
-      @close="closeModal"
-      @saved="onSaved"
-    />
-
-    <ProjectDrawer
-      v-if="drawerProject"
-      :project="drawerProject"
-      @close="drawerProjectId = null"
-      @saved="onSaved"
-    />
   </div>
 </template>
 
 <script setup>
 import { ref, computed, h } from 'vue'
-import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import {
-  Plus, Briefcase, Clock, DollarSign, AlertTriangle,
+  Plus, Briefcase, Lightbulb, PackageCheck, AlertTriangle,
   LayoutList, FolderOpen, Loader2,
   ArrowUp, ArrowDown, ArrowUpDown, Heart, Search, X, User,
-  ListTodo, FileText, Hourglass, Download, Landmark,
+  ListTodo, FileText, Download, Landmark, Archive,
 } from 'lucide-vue-next'
-import { useAuthStore } from '@/stores/auth'
+import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useProjectsStore } from '@/stores/projects'
 import { useToast } from '@/composables/useToast'
-import { useConfirm } from '@/composables/useConfirm'
 import StatusBadge from '@/components/ui/StatusBadge.vue'
 import PriorityBadge from '@/components/ui/PriorityBadge.vue'
 import ServiceBadge from '@/components/ui/ServiceBadge.vue'
-import ProjectModal from '@/components/projects/ProjectModal.vue'
-import ProjectDrawer from '@/components/projects/ProjectDrawer.vue'
+import { useUi } from '@/composables/useUi'
+import {
+  projectStage, stageLabel, isUnpaid, isBillable, collectedOf, pendingOf, displayClient, money,
+} from '@/utils/project'
+import { formatDate, daysShort, urgencyClass, daysUntil, toMillis } from '@/utils/dates'
 
+const route = useRoute()
 const router = useRouter()
-const authStore = useAuthStore()
 const store = useProjectsStore()
-const { user } = storeToRefs(authStore)
+const toast = useToast()
+const { openNewProject } = useUi()
 const { projects } = storeToRefs(store)
 
-const toast = useToast()
-const { confirm } = useConfirm()
+// ── URL-backed state: back/forward, reload and links keep the same view ──
+function queryRef(key, fallback = '') {
+  return computed({
+    get: () => (route.query[key] ?? fallback),
+    set: (v) => {
+      const query = { ...route.query }
+      if (v === fallback || v === '' || v === false) delete query[key]
+      else query[key] = String(v)
+      router.replace({ query })
+    },
+  })
+}
+const activeView = queryRef('view', 'active')
+const search = queryRef('q')
+const clientFilter = queryRef('client')
+const grantsParam = queryRef('grants')
+const grantOnly = computed({
+  get: () => grantsParam.value === '1',
+  set: (v) => { grantsParam.value = v ? '1' : '' },
+})
 
-const showModal = ref(false)
-const editingProject = ref(null)
-const drawerProjectId = ref(null)
-const drawerProject = computed(() =>
-  drawerProjectId.value ? projects.value.find((p) => p.id === drawerProjectId.value) ?? null : null
-)
-const activeTab = ref('active')
-const search = ref('')
-const clientFilter = ref('')
-const grantOnly = ref(false)
+// ── Views (pipeline) ──
+const VIEWS = [
+  { value: 'proposal', label: 'Propuestas', hint: 'esperando aprobación', icon: Lightbulb, color: 'var(--color-pending)', empty: 'No hay propuestas pendientes' },
+  { value: 'active', label: 'En curso', hint: 'trabajo por entregar', icon: Briefcase, color: 'var(--color-active)', empty: 'No hay proyectos en curso' },
+  { value: 'closing', label: 'Por cerrar', hint: 'entregados: cobrar y cerrar', icon: PackageCheck, color: '#06b6d4', empty: 'Nada pendiente de cerrar' },
+  { value: 'urgent', label: 'Urgentes (≤ 3 días)', hint: 'entregas o deadlines vencidos o en 3 días', icon: AlertTriangle, color: 'var(--color-rejected)', empty: 'Sin entregas urgentes' },
+]
+const currentView = computed(() => VIEWS.find((v) => v.value === activeView.value) ?? VIEWS[1])
 
-// Inline sort icon component
-const SortIcon = (props) => {
-  if (sortKey.value !== props.field) return h(ArrowUpDown, { size: 12, style: 'opacity:0.3' })
-  return sortDir.value === 'asc'
-    ? h(ArrowUp, { size: 12 })
-    : h(ArrowDown, { size: 12 })
+const stageOf = (p) => projectStage(p)
+const isUrgent = (p) => {
+  const s = stageOf(p)
+  if (s !== 'active' && s !== 'proposal') return false
+  const d = daysUntil(p.deliveryDate)
+  return d !== null && d <= 3
 }
 
-const sortKey = ref(null)
+function inView(p, view) {
+  if (view === 'urgent') return isUrgent(p)
+  return stageOf(p) === view
+}
+
+function viewCount(view) {
+  return projects.value.filter((p) => inView(p, view)).length
+}
+
+function selectView(view) {
+  const query = { ...route.query }
+  delete query.q
+  if (view === 'active') delete query.view
+  else query.view = view
+  router.replace({ query })
+}
+
+// ── Header ──
+const summaryLine = computed(() => {
+  const u = viewCount('urgent')
+  const c = viewCount('closing')
+  const parts = []
+  if (u) parts.push(`${u} entrega${u !== 1 ? 's' : ''} urgente${u !== 1 ? 's' : ''}`)
+  if (c) parts.push(`${c} por cerrar`)
+  return parts.length ? `Tienes ${parts.join(' y ')}.` : 'Todo al día.'
+})
+
+// ── Finance (client billing only; grants tracked aside) ──
+const liveProjects = computed(() => projects.value.filter((p) => p.status === 'active'))
+const billableActive = computed(() => liveProjects.value.filter(isBillable))
+const totalRevenue = computed(() => billableActive.value.reduce((sum, p) => sum + (p.totalAmount || 0), 0))
+const totalCollected = computed(() => billableActive.value.reduce((sum, p) => sum + collectedOf(p), 0))
+const totalPending = computed(() => billableActive.value.reduce((sum, p) => sum + pendingOf(p), 0))
+const probonoCount = computed(() => liveProjects.value.filter((p) => p.probono).length)
+const collectedPct = computed(() =>
+  totalRevenue.value ? Math.min(100, Math.round((totalCollected.value / totalRevenue.value) * 100)) : 0
+)
+
+const liveGrants = computed(() => projects.value.filter((p) => p.isGrant && (p.status === 'active' || p.status === 'pending')))
+const grantsCount = computed(() => liveGrants.value.length)
+const grantsTotal = computed(() => liveGrants.value.reduce((sum, p) => sum + (p.totalAmount || 0), 0))
+
+/** Show "falta $X" when something is partially paid or delivered but unpaid */
+const owes = (p) => isBillable(p) && pendingOf(p) > 0 && (collectedOf(p) > 0 || stageOf(p) === 'closing')
+
+// ── Row helpers ──
+function daysText(p) {
+  if (stageOf(p) === 'closing') return 'Entregado'
+  return daysShort(p.deliveryDate)
+}
+function daysCls(p) {
+  if (stageOf(p) === 'closing') return 'delivered'
+  return urgencyClass(p.deliveryDate)
+}
+
+function toggleClient(p) {
+  const c = displayClient(p)
+  clientFilter.value = clientFilter.value === c ? '' : c
+}
+
+// ── Sorting (default: soonest deadline first) ──
+const sortKey = ref('daysLeft')
 const sortDir = ref('asc')
+
+const SortIcon = (props) => {
+  if (sortKey.value !== props.field) return h(ArrowUpDown, { size: 12, style: 'opacity:0.3' })
+  return sortDir.value === 'asc' ? h(ArrowUp, { size: 12 }) : h(ArrowDown, { size: 12 })
+}
 
 function setSort(key) {
   if (sortKey.value === key) {
@@ -325,71 +376,19 @@ function setSort(key) {
   }
 }
 
-const firstName = computed(() => {
-  const name = user.value?.displayName || user.value?.email || 'usuario'
-  return name.split(/[\s@]/)[0]
-})
-
-const greeting = computed(() => {
-  const h = new Date().getHours()
-  if (h < 12) return 'Buenos días'
-  if (h < 18) return 'Buenas tardes'
-  return 'Buenas noches'
-})
-
-const activeProjects = computed(() => projects.value.filter((p) => p.status === 'active'))
-const pendingProjects = computed(() => projects.value.filter((p) => p.status === 'pending'))
-
-const billableActive = computed(() => activeProjects.value.filter((p) => !p.probono && !p.isPersonal && !p.isGrant))
-const totalRevenue   = computed(() => billableActive.value.reduce((sum, p) => sum + (p.totalAmount || 0), 0))
-const totalCollected = computed(() => billableActive.value.reduce((sum, p) =>
-  sum + (p.advanceAmount || 0) + (p.milestonesCollected || 0), 0))
-const totalPending   = computed(() => Math.max(0, totalRevenue.value - totalCollected.value))
-const probonoCount   = computed(() => activeProjects.value.filter((p) => p.probono).length)
-
-// Grants (postulaciones en curso): se rastrean aparte de la facturación de clientes
-const liveGrants   = computed(() => projects.value.filter((p) => p.isGrant && (p.status === 'active' || p.status === 'pending')))
-const grantsCount  = computed(() => liveGrants.value.length)
-const grantsTotal  = computed(() => liveGrants.value.reduce((sum, p) => sum + (p.totalAmount || 0), 0))
-const collectedPct   = computed(() =>
-  totalRevenue.value ? Math.round((totalCollected.value / totalRevenue.value) * 100) : 0
-)
-
-function daysRemaining(deliveryDate) {
-  if (!deliveryDate) return '—'
-  const d = deliveryDate?.toDate?.() ?? new Date(deliveryDate)
-  const diff = Math.ceil((d - new Date()) / (1000 * 60 * 60 * 24))
-  if (diff < 0) return `${Math.abs(diff)}d vencido`
-  if (diff === 0) return 'Hoy'
-  return `${diff}d`
-}
-
-function daysClass(deliveryDate) {
-  if (!deliveryDate) return 'neutral'
-  const d = deliveryDate?.toDate?.() ?? new Date(deliveryDate)
-  const diff = Math.ceil((d - new Date()) / (1000 * 60 * 60 * 24))
-  if (diff < 0) return 'overdue'
-  if (diff <= 3) return 'critical'
-  if (diff <= 7) return 'warning'
-  return 'ok'
-}
-
-const urgentCount = computed(() =>
-  activeProjects.value.filter((p) => {
-    const cls = daysClass(p.deliveryDate)
-    return cls === 'critical' || cls === 'overdue'
-  }).length
-)
-
-const tabs = [
-  { label: 'Activos', value: 'active' },
-  { label: 'Pend. cierre', value: 'waiting_close' },
-  { label: 'En espera', value: 'pending' },
-  { label: 'No aprobado', value: 'not_approved' },
-]
-
 const PRIORITY_ORDER = { high: 3, medium: 2, low: 1 }
 
+function sortValue(p, key) {
+  switch (key) {
+    case 'daysLeft': return toMillis(p.deliveryDate, Infinity)
+    case 'priority': return PRIORITY_ORDER[p.priority] ?? 0
+    case 'totalAmount': return p.totalAmount || 0
+    case 'client': return displayClient(p).toLowerCase()
+    default: return String(p[key] ?? '').toLowerCase()
+  }
+}
+
+// ── Filtering ──
 const isGlobalSearch = computed(() => search.value.trim().length > 0)
 const isClientFilter = computed(() => clientFilter.value.length > 0)
 
@@ -399,132 +398,64 @@ const filteredProjects = computed(() => {
 
   if (q) {
     list = projects.value.filter((p) =>
-      p.status !== 'archived' &&
-      (p.title?.toLowerCase().includes(q) || p.client?.toLowerCase().includes(q))
+      [p.title, p.client, p.funder].some((v) => v?.toLowerCase().includes(q))
     )
-  } else if (activeTab.value === 'waiting_close') {
-    list = projects.value.filter((p) => p.status === 'active' && p.waitingClose)
-  } else if (activeTab.value === 'active') {
-    list = projects.value.filter((p) => p.status === 'active' && !p.waitingClose)
   } else {
-    list = projects.value.filter((p) => p.status === activeTab.value)
+    list = projects.value.filter((p) => inView(p, activeView.value))
   }
 
-  if (clientFilter.value) {
-    list = list.filter((p) => p.client === clientFilter.value)
-  }
+  if (clientFilter.value) list = list.filter((p) => displayClient(p) === clientFilter.value)
+  if (grantOnly.value) list = list.filter((p) => p.isGrant)
 
-  if (grantOnly.value) {
-    list = list.filter((p) => p.isGrant)
-  }
-
-  if (sortKey.value) {
-    list = [...list].sort((a, b) => {
-      let va = a[sortKey.value]
-      let vb = b[sortKey.value]
-
-      if (sortKey.value === 'daysLeft') {
-        const toMs = (p) => {
-          const d = p.deliveryDate?.toDate?.() ?? (p.deliveryDate ? new Date(p.deliveryDate) : null)
-          return d ? d.getTime() : Infinity
-        }
-        va = toMs(a)
-        vb = toMs(b)
-      } else if (sortKey.value === 'deliveryDate') {
-        va = va?.toDate?.()?.getTime() ?? 0
-        vb = vb?.toDate?.()?.getTime() ?? 0
-      } else if (sortKey.value === 'priority') {
-        va = PRIORITY_ORDER[va] ?? 0
-        vb = PRIORITY_ORDER[vb] ?? 0
-      } else if (typeof va === 'string') {
-        va = va.toLowerCase()
-        vb = (vb || '').toLowerCase()
-      }
-
-      if (va < vb) return sortDir.value === 'asc' ? -1 : 1
-      if (va > vb) return sortDir.value === 'asc' ? 1 : -1
-      return 0
-    })
-  }
-
-  return list
+  const dir = sortDir.value === 'asc' ? 1 : -1
+  return [...list].sort((a, b) => {
+    const va = sortValue(a, sortKey.value)
+    const vb = sortValue(b, sortKey.value)
+    if (va < vb) return -dir
+    if (va > vb) return dir
+    return 0
+  })
 })
 
-function tabCount(status) {
-  if (status === 'waiting_close') return projects.value.filter((p) => p.status === 'active' && p.waitingClose).length
-  if (status === 'active') return projects.value.filter((p) => p.status === 'active' && !p.waitingClose).length
-  return projects.value.filter((p) => p.status === status).length
-}
-
-function formatDate(val) {
-  if (!val) return '—'
-  const d = val?.toDate?.() ?? new Date(val)
-  return d.toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' })
-}
-
-function openNewProject() {
-  editingProject.value = null
-  showModal.value = true
-}
-
-function openDrawer(p) {
-  drawerProjectId.value = p.id
-}
-
-function closeModal() {
-  showModal.value = false
-  editingProject.value = null
-}
-
-function onSaved(status) {
-  // Switch to the tab matching the saved project's status
-  if (['active', 'pending', 'not_approved'].includes(status)) {
-    activeTab.value = status
-  }
+// ── Actions ──
+function openProject(p) {
+  router.push(`/projects/${p.id}`)
 }
 
 function exportCSV() {
-  const STATUS = { active: 'Activo', pending: 'En espera', not_approved: 'No aprobado', archived: 'Archivado' }
   const PRIORITY = { high: 'Alta', medium: 'Media', low: 'Baja' }
-  const fmt = (v) => {
-    if (!v) return ''
-    const d = v?.toDate?.() ?? new Date(v)
-    return d.toLocaleDateString('es')
-  }
+  const fmt = (v) => (v ? formatDate(v, 'numeric') : '')
   const rows = [
-    ['Titulo', 'Cliente', 'Estado', 'Prioridad', 'Servicio', 'Monto', 'Cobrado', 'Pendiente', 'Inicio', 'Entrega', 'Pro Bono', 'Personal', 'Grant', 'URL grant', 'Organismo'],
-    ...projects.value.map((p) => [
-      p.title,
-      p.client,
-      STATUS[p.status] ?? p.status,
-      PRIORITY[p.priority] ?? '',
-      p.serviceType ?? '',
-      p.probono || p.isPersonal ? '' : (p.totalAmount ?? ''),
-      p.probono || p.isPersonal ? '' : ((p.advanceAmount || 0) + (p.milestonesCollected || 0)),
-      p.probono || p.isPersonal ? '' : Math.max(0, (p.totalAmount || 0) - (p.advanceAmount || 0) - (p.milestonesCollected || 0)),
-      fmt(p.startDate),
-      fmt(p.deliveryDate),
-      p.probono ? 'Si' : '',
-      p.isPersonal ? 'Si' : '',
-      p.isGrant ? 'Si' : '',
-      p.isGrant ? (p.grantUrl ?? '') : '',
-      p.isGrant ? (p.funder ?? '') : '',
-    ]),
+    ['Titulo', 'Cliente', 'Etapa', 'Prioridad', 'Servicio', 'Monto', 'Cobrado', 'Pendiente', 'Inicio', 'Entrega', 'Cierre', 'Pro Bono', 'Personal', 'Grant', 'URL grant', 'Organismo'],
+    ...projects.value.map((p) => {
+      const unpaid = isUnpaid(p)
+      return [
+        p.title,
+        p.client,
+        stageLabel(projectStage(p)),
+        PRIORITY[p.priority] ?? '',
+        p.serviceType ?? '',
+        unpaid ? '' : (p.totalAmount ?? ''),
+        unpaid ? '' : collectedOf(p),
+        unpaid ? '' : pendingOf(p),
+        fmt(p.startDate),
+        fmt(p.deliveryDate),
+        fmt(p.closedAt),
+        p.probono ? 'Si' : '',
+        p.isPersonal ? 'Si' : '',
+        p.isGrant ? 'Si' : '',
+        p.isGrant ? (p.grantUrl ?? '') : '',
+        p.isGrant ? (p.funder ?? '') : '',
+      ]
+    }),
   ]
-  const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
+  const csv = rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }))
   a.download = `phiprojects_${new Date().toISOString().split('T')[0]}.csv`
   a.click()
+  toast.success('CSV exportado')
 }
-
-async function archiveProject(p) {
-  const ok = await confirm(`Archivar "${p.title}"?`)
-  if (!ok) return
-  await store.updateProject(p.id, { status: 'archived', closedAt: new Date().toISOString() })
-  toast.success('Proyecto archivado')
-}
-
 </script>
 
 <style scoped>
@@ -564,6 +495,7 @@ async function archiveProject(p) {
 }
 
 .btn-outline-sm {
+  text-decoration: none;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -621,11 +553,19 @@ async function archiveProject(p) {
   transition: border-color 0.15s;
 }
 
-.stat-card:hover { border-color: var(--color-border-light); }
+.stat-card {
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
 
-.stat-card.highlight {
-  border-color: color-mix(in srgb, var(--color-brand) 40%, transparent);
-  background: color-mix(in srgb, var(--color-brand) 5%, var(--color-bg-card));
+.stat-card:hover { border-color: color-mix(in srgb, var(--tone) 45%, transparent); }
+
+.stat-card.selected {
+  border-color: color-mix(in srgb, var(--tone) 60%, transparent);
+  background: color-mix(in srgb, var(--tone) 7%, var(--color-bg-card));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone) 30%, transparent);
 }
 
 .stat-icon {
@@ -636,12 +576,9 @@ async function archiveProject(p) {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  background: color-mix(in srgb, var(--tone) 15%, transparent);
+  color: var(--tone);
 }
-
-.active-icon  { background: color-mix(in srgb, var(--color-active) 15%, transparent); color: var(--color-active); }
-.pending-icon { background: color-mix(in srgb, var(--color-pending) 15%, transparent); color: var(--color-pending); }
-.revenue-icon { background: color-mix(in srgb, var(--color-brand) 20%, transparent); color: var(--color-brand-light); }
-.deadline-icon{ background: color-mix(in srgb, var(--color-rejected) 15%, transparent); color: var(--color-rejected); }
 
 .stat-value {
   font-size: 1.5rem;
@@ -788,46 +725,6 @@ async function archiveProject(p) {
   margin: 0;
 }
 
-.filter-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
-
-.tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  border-radius: 7px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--color-text-muted);
-  font-size: 0.8rem;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.tab-btn:hover { color: var(--color-text-secondary); }
-
-.tab-btn.active {
-  background: color-mix(in srgb, var(--color-brand) 15%, transparent);
-  color: var(--color-brand-light);
-  border-color: color-mix(in srgb, var(--color-brand) 30%, transparent);
-}
-
-.tab-btn[data-tab="waiting_close"].active {
-  background: color-mix(in srgb, #f59e0b 12%, transparent);
-  color: #f59e0b;
-  border-color: color-mix(in srgb, #f59e0b 30%, transparent);
-}
-
-.tab-count {
-  background: var(--color-bg-elevated);
-  border-radius: 99px;
-  padding: 0 6px;
-  font-size: 0.7rem;
-  font-weight: 700;
-}
-
 .loading-state,
 .empty-state {
   display: flex;
@@ -933,27 +830,6 @@ th.sortable:hover { color: var(--color-text-secondary); }
   max-width: clamp(120px, 18vw, 220px);
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.status-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: flex-start;
-}
-
-.waiting-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 0.65rem;
-  font-weight: 700;
-  color: #f59e0b;
-  background: color-mix(in srgb, #f59e0b 12%, transparent);
-  border: 1px solid color-mix(in srgb, #f59e0b 30%, transparent);
-  padding: 1px 6px;
-  border-radius: 99px;
   white-space: nowrap;
 }
 
@@ -1118,6 +994,7 @@ th.sortable:hover { color: var(--color-text-secondary); }
 .days-badge.ok      { background: color-mix(in srgb, var(--color-active) 12%, transparent); color: var(--color-active); }
 .days-badge.warning { background: color-mix(in srgb, var(--color-pending) 15%, transparent); color: var(--color-pending); }
 .days-badge.critical{ background: color-mix(in srgb, var(--color-rejected) 15%, transparent); color: var(--color-rejected); }
+.days-badge.delivered { background: color-mix(in srgb, #06b6d4 12%, transparent); color: #06b6d4; }
 .days-badge.overdue { background: color-mix(in srgb, var(--color-rejected) 20%, transparent); color: var(--color-rejected); font-weight: 800; }
 
 
@@ -1213,4 +1090,29 @@ th.sortable:hover { color: var(--color-text-secondary); }
   .dashboard { padding: 20px; }
   .stats-grid { grid-template-columns: 1fr 1fr; }
 }
+.view-hint {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.due-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.due-date {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.owes {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--color-pending);
+}
+
+.mc-amount .owes { display: inline; margin-left: 4px; }
 </style>

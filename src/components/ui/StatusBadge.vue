@@ -1,22 +1,18 @@
 <template>
-  <span class="badge" :class="status">{{ label }}</span>
+  <span class="badge" :style="{ '--badge-color': STAGES[current]?.color }">{{ stageLabel(current) }}</span>
 </template>
 
 <script setup>
 import { computed } from 'vue'
+import { STAGES, projectStage, stageLabel } from '@/utils/project'
 
 const props = defineProps({
-  status: { type: String, required: true },
+  project: { type: Object, default: null },
+  // Explicit stage key (proposal | active | closing | closed | rejected)
+  stage: { type: String, default: null },
 })
 
-const labels = {
-  active: 'Activo',
-  pending: 'En espera',
-  not_approved: 'No aprobado',
-  archived: 'Archivado',
-}
-
-const label = computed(() => labels[props.status] || props.status)
+const current = computed(() => props.stage ?? projectStage(props.project))
 </script>
 
 <style scoped>
@@ -29,6 +25,9 @@ const label = computed(() => labels[props.status] || props.status)
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: var(--badge-color);
+  background: color-mix(in srgb, var(--badge-color) 15%, transparent);
 }
 .badge::before {
   content: '';
@@ -36,21 +35,5 @@ const label = computed(() => labels[props.status] || props.status)
   height: 5px;
   border-radius: 50%;
   background: currentColor;
-}
-.badge.active {
-  background: color-mix(in srgb, var(--color-active) 15%, transparent);
-  color: var(--color-active);
-}
-.badge.pending {
-  background: color-mix(in srgb, var(--color-pending) 15%, transparent);
-  color: var(--color-pending);
-}
-.badge.not_approved {
-  background: color-mix(in srgb, var(--color-rejected) 15%, transparent);
-  color: var(--color-rejected);
-}
-.badge.archived {
-  background: color-mix(in srgb, var(--color-archived) 15%, transparent);
-  color: var(--color-archived);
 }
 </style>

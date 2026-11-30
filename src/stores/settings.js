@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { doc, onSnapshot, setDoc } from 'firebase/firestore'
-import { db } from '@/firebase'
+import { db, commit } from '@/firebase'
 
 export const useSettingsStore = defineStore('settings', () => {
   const serviceTypes = ref([])
@@ -33,13 +33,13 @@ export const useSettingsStore = defineStore('settings', () => {
     const value = trimmed.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '')
     if (serviceTypes.value.some((t) => t.value === value)) return
     const updated = [...serviceTypes.value, { value, label: trimmed }]
-    await setDoc(doc(db, 'settings', 'app'), { serviceTypes: updated }, { merge: true })
+    await commit(setDoc(doc(db, 'settings', 'app'), { serviceTypes: updated }, { merge: true }))
     return value
   }
 
   async function removeServiceType(value) {
     const updated = serviceTypes.value.filter((t) => t.value !== value)
-    await setDoc(doc(db, 'settings', 'app'), { serviceTypes: updated }, { merge: true })
+    await commit(setDoc(doc(db, 'settings', 'app'), { serviceTypes: updated }, { merge: true }))
   }
 
   function getLabelByValue(value) {

@@ -1,54 +1,70 @@
-let checkedThisSession = false
+import { daysUntil, formatDate } from '@/utils/dates'
+import { projectStage } from '@/utils/project'
+
+const CHECK_KEY = 'deadlineCheckDay'
 
 export function useNotifications() {
+  const supported = typeof window !== 'undefined' && 'Notification' in window
+
+  /** Ask for permission (call from a user gesture). Returns the resulting permission. */
   async function requestPermission() {
-    if (!('Notification' in window)) return
-    if (Notification.permission === 'default') {
-      await Notification.requestPermission()
-    }
+    if (!supported) return 'unsupported'
+    if (Notification.permission === 'default') return Notification.requestPermission()
+    return Notification.permission
   }
 
-  function checkDeadlines(projects) {
-    if (!('Notification' in window)) return
-    if (Notification.permission !== 'granted') return
-    if (checkedThisSession) return
-    checkedThisSession = true
+  async function show(title, options) {
+    // Android Chrome forbids `new Notification()`; go through the service worker when available
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration()
+      if (reg) return reg.showNotification(title, options)
+    } catch { /* fall through */ }
+    try { new Notification(title, options) } catch { /* unsupported context */ }
+  }
 
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
+  /** Notifies upcoming deadlines at most once per day (unless forced). */
+  function checkDeadlines(projects, { force = false } = {}) {
+    if (!supported || Notification.permission !== 'granted') return
+    const today = new Date().toDateString()
+    if (!force && localStorage.getItem(CHECK_KEY) === today) return
+    localStorage.setItem(CHECK_KEY, today)
 
-    const active = projects.filter((p) => p.status === 'active' && p.deliveryDate && !p.waitingClose)
+    // Work still ahead: in-progress projects and proposals/grant applications with a deadline
+    const tracked = projects.filter((p) => {
+      const s = projectStage(p)
+      return (s === 'active' || s === 'proposal') && p.deliveryDate
+    })
 
-    for (const p of active) {
-      const deadline = p.deliveryDate?.toDate?.() ?? new Date(p.deliveryDate)
-      deadline.setHours(0, 0, 0, 0)
-      const diff = Math.ceil((deadline - today) / (1000 * 60 * 60 * 24))
+    for (const p of tracked) {
+      const diff = daysUntil(p.deliveryDate)
+      const what = p.isGrant ? 'Deadline' : 'Entrega'
 
       let title, body
       if (diff < 0) {
-        title = 'Entrega vencida'
-        body = `"${p.title}" vencio hace ${Math.abs(diff)} dia${Math.abs(diff) !== 1 ? 's' : ''}.`
+        title = `${what} vencida`
+        body = `"${p.title}" venció hace ${Math.abs(diff)} día${Math.abs(diff) !== 1 ? 's' : ''}.`
       } else if (diff === 0) {
-        title = 'Entrega hoy'
+        title = `${what} hoy`
         body = `"${p.title}" vence hoy.`
       } else if (diff === 1) {
-        title = 'Entrega manana'
-        body = `"${p.title}" vence manana.`
+        title = `${what} mañana`
+        body = `"${p.title}" vence mañana.`
       } else if (diff <= 3) {
-        title = `Entrega en ${diff} dias`
-        body = `"${p.title}" vence el ${deadline.toLocaleDateString('es', { day: '2-digit', month: 'short' })}.`
+        title = `${what} en ${diff} días`
+        body = `"${p.title}" vence el ${formatDate(p.deliveryDate, 'short')}.`
       }
 
       if (title) {
-        new Notification(title, {
+        show(title, {
           body,
-          icon: '/favicon.svg',
-          badge: '/favicon.svg',
+          icon: '/icons/icon-192.png',
+          badge: '/icons/icon-192.png',
           tag: `deadline-${p.id}`,
+          data: { url: `/projects/${p.id}` },
         })
       }
     }
   }
 
-  return { requestPermission, checkDeadlines }
+  return { supported, requestPermission, checkDeadlines }
 }

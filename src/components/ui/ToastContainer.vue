@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div class="toast-wrap">
+    <div class="toast-wrap" aria-live="polite">
       <TransitionGroup name="toast" tag="div" class="toast-list">
         <div
           v-for="t in toasts"
@@ -12,7 +12,10 @@
           <CheckCircle2 v-if="t.type === 'success'" :size="16" class="toast-icon" />
           <XCircle      v-else-if="t.type === 'error'" :size="16" class="toast-icon" />
           <Info         v-else :size="16" class="toast-icon" />
-          <span>{{ t.message }}</span>
+          <span class="toast-msg">{{ t.message }}</span>
+          <button v-if="t.action" class="toast-action" @click.stop="t.action.run()">
+            <Undo2 :size="13" /> {{ t.action.label }}
+          </button>
         </div>
       </TransitionGroup>
     </div>
@@ -20,7 +23,7 @@
 </template>
 
 <script setup>
-import { CheckCircle2, XCircle, Info } from 'lucide-vue-next'
+import { CheckCircle2, XCircle, Info, Undo2 } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
 const { toasts, remove } = useToast()
 </script>
@@ -53,7 +56,7 @@ const { toasts, remove } = useToast()
   cursor: pointer;
   pointer-events: all;
   box-shadow: 0 4px 16px rgba(0,0,0,0.3);
-  max-width: 320px;
+  max-width: 360px;
 }
 
 .toast.success { background: #059669; }
@@ -61,6 +64,37 @@ const { toasts, remove } = useToast()
 .toast.info    { background: var(--color-brand); }
 
 .toast-icon { flex-shrink: 0; }
+.toast-msg { flex: 1; min-width: 0; }
+
+.toast-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.14);
+  color: white;
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.toast-action:hover { background: rgba(255, 255, 255, 0.26); }
+
+/* Mobile: above the bottom nav, full width */
+@media (max-width: 767px) {
+  .toast-wrap {
+    left: 12px;
+    right: 12px;
+    bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+  .toast-list { align-items: stretch; }
+  .toast { max-width: none; }
+}
 
 .toast-enter-active { transition: all 0.25s ease; }
 .toast-leave-active { transition: all 0.2s ease; }

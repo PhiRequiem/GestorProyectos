@@ -93,7 +93,9 @@ async function handleLogin() {
   error.value = ''
   try {
     await authStore.loginWithEmail(email.value, password.value)
-    router.push('/')
+    // Return to the page that required login (internal paths only)
+    const next = router.currentRoute.value.query.next
+    router.push(typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? next : '/')
   } catch (e) {
     error.value = errorMessages[e.code] || 'Error al iniciar sesión. Intenta de nuevo.'
   } finally {

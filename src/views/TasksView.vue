@@ -1,22 +1,34 @@
 <template>
   <div class="tasks-page">
-    <!-- Mobile tab switcher -->
-    <div class="mobile-tabs">
-      <button :class="{ active: mobileTab === 'lists' }" @click="mobileTab = 'lists'">Listas</button>
-      <button :class="{ active: mobileTab === 'tasks' }" @click="mobileTab = 'tasks'" :disabled="!selectedList">Tareas</button>
+    <!-- Mobile: switch lists with one tap -->
+    <div v-if="store.lists.length" class="list-chips">
+      <button
+        v-for="l in store.lists"
+        :key="l.id"
+        class="list-chip"
+        :class="{ active: selectedList?.id === l.id }"
+        @click="selectList(l)"
+      >
+        <span class="list-dot" :style="{ background: l.color || '#6366f1' }"></span>
+        {{ l.name }}
+        <span v-if="l.pendingCount" class="chip-count">{{ l.pendingCount }}</span>
+      </button>
+      <button class="list-chip manage" :class="{ active: manageLists }" @click="manageLists = !manageLists">
+        <Settings2 :size="13" /> {{ manageLists ? 'Listo' : 'Listas' }}
+      </button>
     </div>
 
-    <!-- Lists panel -->
-    <aside class="lists-panel" :class="{ 'mobile-hidden': mobileTab !== 'lists' }">
+    <!-- Lists panel: sidebar on desktop; on mobile it opens from the "Listas" chip -->
+    <aside class="lists-panel" :class="{ 'm-open': manageLists }">
       <div class="lists-header">
-        <h2>Mis Listas</h2>
-        <button class="icon-btn" @click="showNewList = true" title="Nueva lista">
+        <h2>Mis listas</h2>
+        <button class="icon-btn" @click="startNewList" title="Nueva lista">
           <Plus :size="16" />
         </button>
       </div>
 
       <form v-if="showNewList" class="new-list-form" @submit.prevent="submitNewList">
-        <input v-model="newListName" placeholder="Nombre de la lista..." autofocus />
+        <input ref="newListInput" v-model="newListName" placeholder="Nombre de la lista..." />
         <div class="color-picker">
           <button
             v-for="c in COLORS" :key="c"
@@ -62,6 +74,7 @@
           >
             <span class="list-dot" :style="{ background: l.color || '#6366f1' }"></span>
             <span class="list-name">{{ l.name }}</span>
+            <span v-if="l.id === store.defaultList?.id" class="default-tag" title="Aquí caen las tareas rápidas (cámbialo en Ajustes)">rápidas</span>
             <span v-if="l.pendingCount" class="list-count">{{ l.pendingCount }}</span>
             <button class="edit-list-btn" @click.stop="startEditList(l)" title="Editar lista">
               <Pencil :size="11" />
@@ -79,10 +92,12 @@
     </aside>
 
     <!-- Tasks panel -->
-    <div class="tasks-panel" :class="{ 'mobile-hidden': mobileTab !== 'tasks' }">
+    <div class="tasks-panel">
       <div v-if="!selectedList" class="no-list">
         <ClipboardList :size="40" />
-        <p>Selecciona una lista para ver sus tareas</p>
+        <p>Aún no tienes listas.</p>
+        <button class="btn-sm primary inline" @click="startNewList">Crear una lista</button>
+        <p class="no-list-hint">O escribe una tarea en Hoy: se crea la lista «Bandeja».</p>
       </div>
 
       <template v-else>
@@ -110,48 +125,51 @@
         </div>
 
         <!-- Task list -->
+        <p v-if="!tasks.length" class="tasks-empty">Lista vacía. Escribe abajo; «mañana», «el viernes» o «!» funcionan.</p>
         <ul class="task-list">
           <li v-for="t in sortedTasks" :key="t.id" class="task-item" :class="{ done: t.completed }">
-            <button class="check-btn" :class="{ done: t.completed }" @click="toggle(t)">
+            <button class="check-btn" :class="{ done: t.completed }" :title="t.completed ? 'Marcar pendiente' : 'Completar'" @click="toggle(t)">
               <Check v-if="t.completed" :size="11" />
             </button>
             <div class="task-body">
               <span
-              class="task-text"
-              :contenteditable="!t.completed"
-              @blur="e => saveTaskEdit(t, e)"
-              @keydown.enter.prevent="e => e.target.blur()"
-            >{{ t.text }}</span>
-              <div class="task-meta">
-                <span v-if="t.priority" class="task-priority" :class="t.priority">
-                  {{ priorityLabel(t.priority) }}
-                </span>
-                <span v-if="t.dueDate" class="task-due" :class="dueClass(t.dueDate)">
-                  <CalendarClock :size="11" />
-                  {{ formatDue(t.dueDate) }}
-                </span>
+                class="task-text"
+                :contenteditable="!t.completed"
+                @blur="e => saveTaskEdit(t, e)"
+                @keydown.enter.prevent="e => e.target.blur()"
+              >{{ t.text }}</span>
+              <div v-if="!t.completed" class="task-meta">
+                <button
+                  v-if="t.priority"
+                  class="task-priority"
+                  :class="t.priority"
+                  title="Cambiar prioridad"
+                  @click="cyclePriority(t)"
+                >{{ priorityLabel(t.priority) }}</button>
+                <DueChip :model-value="t.dueDate" @update:model-value="(v) => setDue(t, v)" />
               </div>
             </div>
-            <button class="del-btn" @click="removeTask(t.id)"><X :size="13" /></button>
+            <button class="del-btn" title="Eliminar" @click="removeTask(t)"><X :size="13" /></button>
           </li>
         </ul>
 
         <!-- Add task form -->
         <form class="add-task-form" @submit.prevent="submitTask">
           <div class="add-task-main">
-            <input v-model="newText" placeholder="Nueva tarea..." class="task-input" />
-            <button type="submit" :disabled="!newText.trim()" class="add-btn">
+            <input v-model="newText" placeholder="Nueva tarea… (ej. «Pagar luz el viernes !»)" class="task-input" enterkeyhint="done" />
+            <button type="submit" :disabled="!parsed.text" class="add-btn">
               <Plus :size="16" />
             </button>
           </div>
+          <p v-if="preview" class="parse-preview">→ {{ preview }}</p>
           <div class="add-task-options">
-            <select v-model="newPriority" class="opt-select">
+            <select v-model="newPriority" class="opt-select" title="Prioridad">
               <option value="">Sin prioridad</option>
               <option value="high">Alta</option>
               <option value="medium">Media</option>
               <option value="low">Baja</option>
             </select>
-            <input v-model="newDue" type="date" class="opt-date" />
+            <input v-model="newDue" type="date" class="opt-date" title="Fecha" />
           </div>
         </form>
       </template>
@@ -160,11 +178,15 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { Plus, X, Check, ClipboardList, CalendarClock, CheckCheck, Pencil } from 'lucide-vue-next'
+import { ref, computed, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Plus, X, Check, ClipboardList, CheckCheck, Pencil, Settings2 } from 'lucide-vue-next'
+import DueChip from '@/components/ui/DueChip.vue'
 import { useTasksStore } from '@/stores/tasks'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
+import { toMillis } from '@/utils/dates'
+import { parseQuick, describeQuick } from '@/utils/quick'
 
 const store = useTasksStore()
 const { confirm } = useConfirm()
@@ -172,49 +194,33 @@ const toast = useToast()
 
 const COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#10b981', '#f59e0b', '#ef4444', '#06b6d4', '#64748b']
 
-const selectedList = ref(null)
-const mobileTab = ref('lists')
+const route = useRoute()
+const router = useRouter()
+
+// Selected list lives in the URL (?list=id) so back/forward and reloads keep it
+const selectedList = computed(() =>
+  store.lists.find((l) => l.id === route.query.list) ?? store.defaultList ?? null
+)
+const manageLists = ref(false)
 const editingListId = ref(null)
 const editingName = ref('')
 const editingColor = ref(COLORS[0])
 
-onMounted(() => {
-  // If lists already loaded (navigating from another page), select first immediately
-  if (store.lists.length && !selectedList.value) {
-    selectedList.value = store.lists[0]
-  }
-})
-const tasks = ref([])
+const tasks = computed(() => (selectedList.value ? store.tasksByList[selectedList.value.id] ?? [] : []))
 const showNewList = ref(false)
+const newListInput = ref(null)
 const newListName = ref('')
 const newListColor = ref(COLORS[0])
 const newText = ref('')
 const newPriority = ref('')
 const newDue = ref('')
 
-let unsubTasks = null
-
-watch(selectedList, (list) => {
-  if (unsubTasks) unsubTasks()
-  tasks.value = []
-  if (list) {
-    unsubTasks = store.subscribeTasks(list.id, (data) => { tasks.value = data })
-  }
-}, { immediate: true })
-
-// Auto-select first list on load, keep in sync on rename/delete
-watch(() => store.lists, (lists) => {
-  if (selectedList.value) {
-    const updated = lists.find((l) => l.id === selectedList.value.id)
-    if (!updated) selectedList.value = lists[0] ?? null
-    else selectedList.value = updated
-  } else if (lists.length) {
-    selectedList.value = lists[0]
-    mobileTab.value = 'lists'
-  }
-}, { deep: true })
-
-onUnmounted(() => { if (unsubTasks) unsubTasks() })
+const parsed = computed(() => parseQuick(newText.value))
+// Explicit selectors win over what was typed
+const preview = computed(() => describeQuick({
+  dueDate: newDue.value || parsed.value.dueDate,
+  priority: newPriority.value === 'high' ? 'high' : parsed.value.priority,
+}))
 
 const pendingCount = computed(() => tasks.value.filter((t) => !t.completed).length)
 const progressPct = computed(() =>
@@ -222,8 +228,13 @@ const progressPct = computed(() =>
 )
 
 const PRIORITY_ORDER = { high: 3, medium: 2, low: 1, null: 0 }
+const NEXT_PRIORITY = { high: 'medium', medium: 'low', low: null }
+// Pending first, then soonest due date (undated last), then priority
 const sortedTasks = computed(() => [...tasks.value].sort((a, b) => {
   if (a.completed !== b.completed) return a.completed ? 1 : -1
+  const da = toMillis(a.dueDate, Infinity)
+  const db = toMillis(b.dueDate, Infinity)
+  if (da !== db) return da - db
   return (PRIORITY_ORDER[b.priority] ?? 0) - (PRIORITY_ORDER[a.priority] ?? 0)
 }))
 
@@ -231,31 +242,25 @@ function priorityLabel(p) {
   return { high: 'Alta', medium: 'Media', low: 'Baja' }[p] ?? ''
 }
 
-function formatDue(val) {
-  if (!val) return ''
-  const d = new Date(val)
-  return d.toLocaleDateString('es', { day: '2-digit', month: 'short' })
-}
-
-function dueClass(val) {
-  if (!val) return ''
-  const diff = Math.ceil((new Date(val) - new Date()) / (1000 * 60 * 60 * 24))
-  if (diff < 0) return 'overdue'
-  if (diff <= 2) return 'soon'
-  return ''
+async function startNewList() {
+  manageLists.value = true
+  showNewList.value = true
+  await nextTick()
+  newListInput.value?.focus()
 }
 
 async function submitNewList() {
   if (!newListName.value.trim()) return
-  await store.createList(newListName.value.trim(), newListColor.value)
+  const id = await store.createList(newListName.value.trim(), newListColor.value)
+  if (id) selectList({ id })
   showNewList.value = false
   newListName.value = ''
   newListColor.value = COLORS[0]
 }
 
 function selectList(list) {
-  selectedList.value = list
-  mobileTab.value = 'tasks'
+  router.replace({ query: { ...route.query, list: list.id } })
+  manageLists.value = false
 }
 
 function startEditList(list) {
@@ -276,39 +281,61 @@ async function saveListEdit() {
 async function confirmDeleteList(list) {
   const ok = await confirm(`Eliminar lista "${list.name}"? Se pierden todas sus tareas.`, { danger: true })
   if (!ok) return
-  if (selectedList.value?.id === list.id) selectedList.value = null
+  if (selectedList.value?.id === list.id) router.replace({ query: {} })
   await store.deleteList(list.id)
   toast.success('Lista eliminada')
 }
 
 async function clearCompleted() {
-  await store.clearCompletedTasks(selectedList.value.id)
-  toast.success('Tareas completadas eliminadas')
+  const listId = selectedList.value.id
+  const removed = await store.clearCompletedTasks(listId)
+  if (!removed.length) return
+  const n = removed.length
+  toast.undoable(`${n} tarea${n !== 1 ? 's' : ''} completada${n !== 1 ? 's' : ''} eliminada${n !== 1 ? 's' : ''}`, () =>
+    store.restoreTasks(listId, removed)
+  )
 }
 
 async function toggle(t) {
   await store.toggleTask(selectedList.value.id, t.id, !t.completed)
 }
 
-async function removeTask(id) {
-  await store.deleteTask(selectedList.value.id, id)
+async function removeTask(t) {
+  const listId = selectedList.value.id
+  await store.deleteTask(listId, t.id)
+  toast.undoable('Tarea eliminada', () => store.restoreTasks(listId, [t]))
 }
 
+/** Editing the text also understands «mañana», «el viernes» and «!». */
 async function saveTaskEdit(t, e) {
-  const newText = e.target.innerText.trim()
-  if (!newText || newText === t.text) {
+  const p = parseQuick(e.target.innerText)
+  if (!p.text) {
     e.target.innerText = t.text
     return
   }
-  await store.updateTask(selectedList.value.id, t.id, { text: newText })
+  e.target.innerText = p.text
+  const patch = {}
+  if (p.text !== t.text) patch.text = p.text
+  if (p.dueDate) patch.dueDate = p.dueDate
+  if (p.priority) patch.priority = p.priority
+  if (Object.keys(patch).length) await store.updateTask(selectedList.value.id, t.id, patch)
+}
+
+async function setDue(t, dueDate) {
+  await store.updateTask(selectedList.value.id, t.id, { dueDate })
+}
+
+async function cyclePriority(t) {
+  await store.updateTask(selectedList.value.id, t.id, { priority: NEXT_PRIORITY[t.priority] ?? null })
 }
 
 async function submitTask() {
-  if (!newText.value.trim()) return
+  const p = parsed.value
+  if (!p.text) return
   await store.addTask(selectedList.value.id, {
-    text: newText.value.trim(),
-    priority: newPriority.value || null,
-    dueDate: newDue.value || null,
+    text: p.text,
+    priority: newPriority.value || p.priority || null,
+    dueDate: newDue.value || p.dueDate || null,
   })
   newText.value = ''
   newPriority.value = ''
@@ -716,22 +743,51 @@ async function submitTask() {
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 4px;
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+  line-height: 1.5;
 }
 
 .task-priority.high { background: color-mix(in srgb, var(--color-priority-high) 15%, transparent); color: var(--color-priority-high); }
 .task-priority.medium { background: color-mix(in srgb, var(--color-priority-medium) 15%, transparent); color: var(--color-priority-medium); }
 .task-priority.low { background: color-mix(in srgb, var(--color-priority-low) 15%, transparent); color: var(--color-priority-low); }
 
-.task-due {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 0.7rem;
+/* Empty date chip only on hover (always visible on touch) */
+.task-item .due-chip.empty { opacity: 0; transition: opacity 0.15s; }
+.task-item:hover .due-chip.empty,
+.task-item .due-chip.empty:focus-within { opacity: 0.75; }
+
+.parse-preview {
+  margin: -2px 0 0 2px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-brand-light);
+}
+
+.tasks-empty {
+  margin: 16px 28px 0;
+  font-size: 0.8rem;
   color: var(--color-text-muted);
 }
 
-.task-due.soon { color: var(--color-pending); }
-.task-due.overdue { color: var(--color-rejected); font-weight: 700; }
+.default-tag {
+  font-size: 0.6rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  padding: 0 4px;
+  flex-shrink: 0;
+}
+
+.no-list-hint { font-size: 0.75rem; margin: 0; opacity: 0.8; }
+.btn-sm.inline { flex: none; padding: 7px 14px; }
+
+/* Mobile list switcher */
+.list-chips { display: none; }
 
 .del-btn {
   background: transparent;
@@ -816,51 +872,70 @@ async function submitTask() {
 input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.5); }
 
 /* ── Responsive ── */
-.mobile-tabs { display: none; }
-
 @media (max-width: 767px) {
-  .tasks-page { flex-direction: column; height: auto; min-height: calc(100vh - 70px); }
+  .tasks-page { flex-direction: column; height: auto; min-height: calc(100dvh - 72px); }
 
-  .mobile-tabs {
+  .list-chips {
     display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 10px 16px;
     border-bottom: 1px solid var(--color-border);
     background: var(--color-bg-sidebar);
+    scrollbar-width: none;
     flex-shrink: 0;
   }
+  .list-chips::-webkit-scrollbar { display: none; }
 
-  .mobile-tabs button {
-    flex: 1;
-    padding: 12px;
-    background: transparent;
-    border: none;
-    font-size: 0.875rem;
+  .list-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    padding: 6px 12px;
+    border-radius: 99px;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg-card);
+    color: var(--color-text-secondary);
+    font-size: 0.8rem;
     font-weight: 600;
     font-family: inherit;
-    color: var(--color-text-muted);
+    white-space: nowrap;
     cursor: pointer;
-    border-bottom: 2px solid transparent;
-    transition: all 0.15s;
   }
-
-  .mobile-tabs button.active {
+  .list-chip.active {
+    border-color: color-mix(in srgb, var(--color-brand) 50%, transparent);
+    background: color-mix(in srgb, var(--color-brand) 15%, transparent);
     color: var(--color-brand-light);
-    border-bottom-color: var(--color-brand);
+  }
+  .list-chip.manage { color: var(--color-text-muted); }
+  .chip-count {
+    font-size: 0.65rem;
+    font-weight: 700;
+    background: var(--color-brand);
+    color: white;
+    border-radius: 99px;
+    padding: 0 6px;
   }
 
-  .mobile-tabs button:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-
-  .lists-panel {
+  /* The full lists panel only appears to create / rename / delete lists */
+  .lists-panel { display: none; }
+  .lists-panel.m-open {
+    display: flex;
     width: 100%;
     height: auto;
     border-right: none;
     border-bottom: 1px solid var(--color-border);
   }
+  .tasks-panel { flex: 1; overflow: visible; }
+  .task-list { overflow: visible; }
+  .tasks-header { padding: 16px 16px 10px; }
+  .tasks-empty { margin: 14px 16px 0; }
+}
 
-  .tasks-panel { flex: 1; }
-
-  .mobile-hidden { display: none !important; }
+/* Touch screens have no hover: keep delete visible */
+@media (hover: none) {
+  .del-btn { opacity: 0.6 !important; }
+  .task-item .due-chip.empty { opacity: 0.5; }
 }
 </style>

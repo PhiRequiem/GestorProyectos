@@ -13,53 +13,78 @@
     </div>
 
     <p v-if="!todos.length" class="empty-state">
-      <ListTodo :size="14" /> Sin tareas aún. Agrega la primera abajo.
+      <ListTodo :size="14" /> Sin tareas aún. Termina con «mañana» o «el viernes» para ponerles fecha: aparecen en Hoy.
     </p>
 
     <ul class="todo-list">
-      <li v-for="todo in todos" :key="todo.id" class="todo-item">
-        <button class="check-btn" :class="{ done: todo.completed }" @click="toggle(todo)">
+      <li v-for="todo in sortedTodos" :key="todo.id" class="todo-item" :class="{ done: todo.completed }">
+        <button class="check-btn" :class="{ done: todo.completed }" :title="todo.completed ? 'Marcar pendiente' : 'Completar'" @click="toggle(todo)">
           <Check v-if="todo.completed" :size="11" />
         </button>
-        <span
-      class="todo-text"
-      :class="{ done: todo.completed }"
-      :contenteditable="!todo.completed"
-      @blur="e => saveEdit(todo, e)"
-      @keydown.enter.prevent="e => e.target.blur()"
-    >{{ todo.text }}</span>
-        <button class="del-btn" @click="remove(todo.id)">
+        <div class="todo-body">
+          <span
+            class="todo-text"
+            :class="{ done: todo.completed }"
+            :contenteditable="!todo.completed"
+            @blur="e => saveEdit(todo, e)"
+            @keydown.enter.prevent="e => e.target.blur()"
+          >{{ todo.text }}</span>
+          <span v-if="!todo.completed" class="todo-meta">
+            <button
+              v-if="todo.priority"
+              class="prio-chip"
+              :class="todo.priority"
+              title="Cambiar prioridad"
+              @click="cyclePriority(todo)"
+            >{{ PRIORITY_LABEL[todo.priority] }}</button>
+            <DueChip :model-value="todo.dueDate" @update:model-value="(v) => setDue(todo, v)" />
+          </span>
+        </div>
+        <button class="del-btn" title="Eliminar" @click="remove(todo)">
           <X :size="13" />
         </button>
       </li>
     </ul>
 
     <form class="add-todo-form" @submit.prevent="addNew">
-      <input v-model="newText" placeholder="Nueva tarea..." />
-      <button type="submit" :disabled="!newText.trim()">
+      <input v-model="newText" placeholder="Nueva tarea… (ej. «Enviar avance el viernes»)" enterkeyhint="done" />
+      <button type="submit" :disabled="!parsed.text">
         <Plus :size="16" />
       </button>
     </form>
+    <p v-if="preview" class="parse-preview">→ {{ preview }}</p>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onUnmounted } from 'vue'
 import { ListTodo, Check, X, Plus } from 'lucide-vue-next'
+import DueChip from '@/components/ui/DueChip.vue'
 import { useProjectsStore } from '@/stores/projects'
+import { useToast } from '@/composables/useToast'
+import { parseQuick, describeQuick } from '@/utils/quick'
 
 const props = defineProps({
   projectId: { type: String, required: true },
 })
 
 const store = useProjectsStore()
+const toast = useToast()
 const todos = ref([])
 const newText = ref('')
+
+const PRIORITY_LABEL = { high: 'Alta', medium: 'Media', low: 'Baja' }
+const NEXT_PRIORITY = { high: 'medium', medium: 'low', low: null }
 
 const completed = computed(() => todos.value.filter((t) => t.completed).length)
 const progressPct = computed(() =>
   todos.value.length ? Math.round((completed.value / todos.value.length) * 100) : 0
 )
+// Pending first (in the order they were added), done at the bottom
+const sortedTodos = computed(() => [...todos.value].sort((a, b) => (a.completed === b.completed ? 0 : a.completed ? 1 : -1)))
+
+const parsed = computed(() => parseQuick(newText.value))
+const preview = computed(() => describeQuick(parsed.value))
 
 const unsub = store.subscribeTodos(props.projectId, (data) => {
   todos.value = data
@@ -70,23 +95,39 @@ async function toggle(todo) {
   await store.toggleTodo(props.projectId, todo.id, !todo.completed)
 }
 
-async function remove(id) {
-  await store.deleteTodo(props.projectId, id)
+async function remove(todo) {
+  await store.deleteTodo(props.projectId, todo.id)
+  toast.undoable('Tarea eliminada', () => store.restoreTodo(props.projectId, todo))
 }
 
+/** Editing the text also understands «mañana», «el viernes» and «!». */
 async function saveEdit(todo, e) {
-  const newText = e.target.innerText.trim()
-  if (!newText || newText === todo.text) {
+  const p = parseQuick(e.target.innerText)
+  if (!p.text) {
     e.target.innerText = todo.text
     return
   }
-  await store.updateTodo(props.projectId, todo.id, newText)
+  e.target.innerText = p.text
+  const patch = {}
+  if (p.text !== todo.text) patch.text = p.text
+  if (p.dueDate) patch.dueDate = p.dueDate
+  if (p.priority) patch.priority = p.priority
+  if (Object.keys(patch).length) await store.updateTodo(props.projectId, todo.id, patch)
+}
+
+async function setDue(todo, dueDate) {
+  await store.updateTodo(props.projectId, todo.id, { dueDate })
+}
+
+async function cyclePriority(todo) {
+  await store.updateTodo(props.projectId, todo.id, { priority: NEXT_PRIORITY[todo.priority] ?? null })
 }
 
 async function addNew() {
-  if (!newText.value.trim()) return
-  await store.addTodo(props.projectId, newText.value.trim())
+  const p = parsed.value
+  if (!p.text) return
   newText.value = ''
+  await store.addTodo(props.projectId, p)
 }
 </script>
 
@@ -147,7 +188,7 @@ async function addNew() {
 
 .todo-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   padding: 6px 8px;
   border-radius: 6px;
@@ -163,6 +204,7 @@ async function addNew() {
 }
 
 .check-btn {
+  margin-top: 1px;
   width: 18px;
   height: 18px;
   border-radius: 4px;
@@ -182,8 +224,49 @@ async function addNew() {
   border-color: var(--color-brand);
 }
 
-.todo-text {
+.todo-body {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.todo-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Empty date chip only shows on hover (always on touch) */
+.todo-item .due-chip.empty { opacity: 0; transition: opacity 0.15s; }
+.todo-item:hover .due-chip.empty,
+.todo-item .due-chip.empty:focus-within { opacity: 0.75; }
+
+.prio-chip {
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: none;
+  font-size: 0.65rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  line-height: 1.5;
+}
+.prio-chip.high { background: color-mix(in srgb, var(--color-priority-high) 15%, transparent); color: var(--color-priority-high); }
+.prio-chip.medium { background: color-mix(in srgb, var(--color-priority-medium) 15%, transparent); color: var(--color-priority-medium); }
+.prio-chip.low { background: color-mix(in srgb, var(--color-priority-low) 15%, transparent); color: var(--color-priority-low); }
+
+.parse-preview {
+  margin: -6px 0 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-brand-light);
+}
+
+.todo-text {
+  min-width: 40px;
   font-size: 0.875rem;
   color: var(--color-text-primary);
   transition: all 0.15s;
@@ -273,5 +356,11 @@ async function addNew() {
 .add-todo-form button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* Touch screens have no hover: keep delete visible */
+@media (hover: none) {
+  .del-btn { opacity: 0.6 !important; }
+  .todo-item .due-chip.empty { opacity: 0.5; }
 }
 </style>
