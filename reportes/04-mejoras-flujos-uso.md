@@ -75,8 +75,9 @@ No cambian las reglas de Firestore: solo validan que seas el dueño, así que ac
 - La revisión de plantillas pasa en los 23 componentes.
 - El intérprete pasa 24 casos con la zona horaria America/Mexico_City.
 
-## Pendiente
+## Estado final (2026-11-30)
 
-- Revisión de código profunda, que se cortó por el límite de uso.
-- Probar en el navegador con datos reales.
-- Desplegar cuando lo apruebes.
+- Commit `2a55494` en `main`, subido a GitHub y desplegado en https://phiprojects.web.app.
+- Pendientes (en Recordatorios → Exchange → lista «PhiProjects»):
+  1. Probar los flujos nuevos con datos reales.
+  2. Correr la revisión de código profunda (`/code-review max`). Se cortó dos veces por límite de uso y no alcanzó a reportar.
